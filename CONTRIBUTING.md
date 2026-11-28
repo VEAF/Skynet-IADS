@@ -89,12 +89,17 @@ It produces `build/skynet-iads-compiled.lua`, or the file `--output` names, the 
 added — never to the script.** The version in the artifact's first line comes from
 `SkynetIADS.version` in `skynet-iads-source/skynet-iads.lua`; there is no argument to pass.
 
+**The build wraps each source in a `do ... end` block of its own**, so a source has none: once
+concatenated, the sources are one chunk, and the block keeps a file's top-level locals from clashing
+with another file's or adding up toward Lua 5.1's limit of 200 locals per chunk. Tests that load the
+sources one at a time cannot see either; `test/lua/test_compiled_script.lua` runs the whole chunk.
+
 **The build is reproducible**: the same commit gives the same bytes on any machine. The first line
 carries no build time, and the output is UTF-8 with LF line endings. Whether a file is the build of
 the current sources is answered by building again and comparing.
 
 CI runs the same build on every pull request and on pushes to `develop` and `master`
-(`.github/workflows/build.yml`), then runs `test/lua/test_compiled_script.lua`, which builds into `build/test/` and executes the result against `test/common/dcs-stub.lua` — a build proves the sources concatenate, not
+(`.github/workflows/build.yml`), then runs `test/lua/test_compiled_script.lua` through `test/common/run.lua`, which builds into `build/test/` and executes the result against `test/common/dcs-stub.lua` — a build proves the sources concatenate, not
 that the result runs without raising. A `vX.Y.Z` tag on `master` (`.github/workflows/release.yml`)
 publishes a GitHub release carrying what `build-tools/release.py` packages into `build/release/`:
 the artifact, the demos and the changelog's section for that version. Any other tag is refused.
@@ -347,7 +352,7 @@ were reconciled, and is the only place that story is told.
 A release follows these steps. Every one that writes to `develop` or `master` goes through a pull
 request.
 
-Before the first, fly the release candidate: the minimal tier of the in-sim tests,
+Before the first, fly the release candidate: the `tier-minimal` tag of the in-sim tests,
 `python test/insim/run-insim.py`, runs where CI cannot, since GitHub runners have no DCS. It is
 consultative, not a gate — but a release that goes out unflown says so.
 

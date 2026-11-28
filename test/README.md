@@ -14,7 +14,8 @@ Every test of this repository lives under `test/`, one folder per place tests ru
 Everything but the in-sim tests runs without DCS: these are the *standalone* tests, run through one
 runner per language. With no folder specified, a runner finds every folder directly under `test/`
 that holds a `test_*` file of its language, so a new test folder runs without being registered
-anywhere. Specifying a folder or a name as a parameter narrows the run.
+anywhere. Specifying a folder or a name as a parameter narrows the run. A run that finds no test
+fails, so a name that matches nothing cannot pass for a clean run.
 
 ## The Lua tests
 
@@ -24,7 +25,7 @@ If `lua5.1` is on `PATH` (Linux, macOS, CI):
 
     lua5.1 test/common/run.lua                       # every Lua test
     lua5.1 test/common/run.lua test/lua              # one folder
-    lua5.1 test/common/run.lua test/lua contact      # the test modules whose file name contains "contact"
+    lua5.1 test/common/run.lua test_skynet_iads_contact  # one test module, by its file name without .lua
     lua5.1 test/lua/test_skynet_iads_contact.lua     # one test module directly
 
 On Windows without `lua5.1` on `PATH`, use the *Lua for Windows* binary, usually
@@ -221,9 +222,10 @@ than the one running), and an exit code.
 ### Running it
 
 ```
-python test/insim/run-insim.py                      # the minimal tier
-python test/insim/run-insim.py --tier full          # minimal and full
-python test/insim/run-insim.py iads-builds          # by name; a named scenario ignores the tier
+python test/insim/run-insim.py                      # the scenarios tagged tier-minimal
+python test/insim/run-insim.py --tag tier-full      # the scenarios tagged tier-full
+python test/insim/run-insim.py --tag harm           # any tag, one per run
+python test/insim/run-insim.py iads-builds          # by name; a named scenario ignores the tag
 python test/insim/run-insim.py --skynet FILE        # test this Skynet script instead of the repository's build
 python test/insim/run-insim.py --resume             # continue the latest run after a crash
 python test/insim/run-insim.py --verify             # judge the latest run's results again, without DCS
@@ -251,7 +253,8 @@ mailbox, and waits for the answer. It:
 6. prints the summary, writes `report.md` into `build/insim/results/<date-time>/` (git-ignored) and
    exits 1 if any scenario is `fail`, `invalid` or `crashed` (`skipped` does not count). It does not
    stop at the first failure. It exits 2 without running when the run is refused: an unknown
-   scenario, a scenario folder missing a file, a stale Skynet script, no results to resume or verify.
+   scenario, a tag no scenario has, a scenario folder missing a file or with malformed `tags`, a
+   stale Skynet script, no results to resume or verify, or results recorded before tags existed.
 
 A named scenario that does not exist is refused before anything is sent.
 
@@ -282,7 +285,7 @@ scenarios/iads-builds/
 ```lua
 -- scenario.lua
 return {
-	tier = "minimal",   -- "minimal" or "full"; omit it and the scenario runs only by name
+	tags = { "tier-minimal", "tier-full" },  -- any strings; omit it and the scenario runs only by name
 	mission = "insim-ca-main",
 	timeout = 120,      -- sim seconds, for each phase command: setup, run, teardown, cleanup
 }
@@ -357,7 +360,10 @@ Three more libraries, loaded the same way:
 | | `attackTask(group, weaponType)` | an `AttackGroup` task, `weaponType` from the Mission Editor's `weaponTable` |
 | | `recordShots(ctx)`, `fired(shots, unit)` | every shot fired until cleanup, its weapon object included, and how many one unit fired: a scenario whose attacker never fired is `invalid`, not `fail` |
 | | `clearWrecks(zone)` | removes the debris inside a zone |
-| `insim-harm` | `attackOnceEngaged(ctx, siteRole, zone)` | a visible, immortal F-16 flies straight at `<scenario>/<siteRole>` with its weapons held, fires one HARM at it once the site has fired at it, then circles 20 km from it, above an SA-15's reach; returns the shots, the attacker and its HARM. `invalid` if either never fires |
+| `insim-harm` | `watch(ctx, site, pointDefence, more)` | starts the probes every `harm-*` scenario reads: `activeSite`, `defending`, `harm` on `site`; `activePointDefence`, `pointDefenceLatched` when `pointDefence` is given; and those in `more` |
+| | `shoot(ctx, targetRole, zone, bearing)` | makes `<scenario>/<targetRole>` immortal, so that what is judged is Skynet's reaction rather than whether the DCS AI stops the HARM; then an invisible, immortal F-16 spawned 80 km from `zone` on `bearing` fires one HARM at it. Returns the HARM. `invalid` if there is no such group, or the shooter never fires |
+| | `wake(ctx, watch, siteRole, zone, bearing, km)` | a visible, immortal F-16 with nothing to fire circles `km` from `zone` on `bearing`: a target the network wakes `<scenario>/<siteRole>` for. Set the site to go live in its search range and put the orbit beyond its missiles, and the site is live on a real track without firing. Waits for the site to wake, then 20 s: `invalid` if it never woke or fired. Returns the shots fired from the spawn on. Skynet's search range can fall short of the missiles' reach (SA-2 53.5 km, SA-10 80.2 km, as read in DCS 2.9): stretch it with `setGoLiveRangeInPercent` |
+| | `untilOver(ctx, watch, harm, sites, settle)` | waits until the HARM has ended, then destroys the shooter (at its route's end it becomes a contact, invisible or not), waits until every one of `sites` has forgotten the HARM and is out of any silence, and every point defence among them has gone dark again, then `settle` seconds more; returns `watch:report()`. Each wait is bounded |
 | | `firedBy(shots, prefix)` | how many shots the units whose name starts with `prefix` fired |
 
 **Rules for the code of a phase.**
@@ -378,10 +384,19 @@ over a live leftover replaces it, and setup cleans up what an aborted run of the
 The IADS looks only at the prefix `<scenario>/`. A static cannot be late-activated: the catalogue's
 stand in the mission from the start, away from every zone.
 
-**The tiers.** `minimal` is the short run, the one worth making before a pull request; `full` adds
-the scenarios not wanted every time. A scenario with no `tier` runs only when named. The `selftest-*`
-scenarios have none: they prove the engine's own paths (a raise, `invalid`, a hang, a failing
-`verify.lua`) and would keep any tier from exiting 0.
+**The tags.** A run takes one tag, `--tag`, `tier-minimal` by default, and runs every scenario
+carrying it. A tag is a plain label: any string, with no hierarchy between tags, and nothing checks
+its spelling. A scenario with no `tags` runs only when named.
+
+| Tag | Carried by |
+|---|---|
+| `tier-minimal` | the short run, the one worth making before a pull request |
+| `tier-full` | the long run: every scenario but the self-tests, so a `tier-minimal` scenario carries both |
+| `harm` | the HARM scenarios |
+| `self-test` | the `selftest-*` scenarios. They prove the engine's own paths (a raise, `invalid`, a hang, a failing `verify.lua`), so a run of this tag exits 1 by design; no other tag holds them |
+
+A tag may span missions: the scenarios of the other mission are skipped, and `--resume` with that
+mission open runs them.
 
 ### The missions
 

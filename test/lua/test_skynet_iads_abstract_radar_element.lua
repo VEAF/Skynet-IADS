@@ -382,6 +382,60 @@ function TestSkynetIADSAbstractRadarElement:testSetToCorrectAutonomousState()
 	luaunit.assertEquals(self.samSite:getAutonomousState(), true)
 end
 
+--- isCoveredBy() is hasValidParentRadar() for one parent: the map view draws a coverage line from
+--- it, so the line and the autonomous state cannot disagree. Each condition, on either side, is
+--- enough to break the coverage on its own.
+function TestSkynetIADSAbstractRadarElement:testIsCoveredByAsksEveryConditionOfOneParent()
+	self.samSiteName = "SAM-SA-6-2"
+	self:setUp()
+	local siteConnected = true
+	function self.samSite:hasActiveConnectionNode()
+		return siteConnected
+	end
+	local parent = { power = true, connected = true, actAsEW = true, destroyed = false }
+	function parent:hasWorkingPowerSource()
+		return self.power
+	end
+	function parent:hasActiveConnectionNode()
+		return self.connected
+	end
+	function parent:getActAsEW()
+		return self.actAsEW
+	end
+	function parent:isDestroyed()
+		return self.destroyed
+	end
+	self.samSite:addParentRadar(parent)
+
+	luaunit.assertEquals(self.samSite:isCoveredBy(parent), true)
+	luaunit.assertEquals(self.samSite:hasValidParentRadar(), true)
+
+	local breaks = {
+		function()
+			parent.power = false
+		end,
+		function()
+			parent.connected = false
+		end,
+		function()
+			parent.actAsEW = false
+		end,
+		function()
+			parent.destroyed = true
+		end,
+		function()
+			siteConnected = false
+		end,
+	}
+	for i, breakIt in ipairs(breaks) do
+		parent.power, parent.connected, parent.actAsEW, parent.destroyed = true, true, true, false
+		siteConnected = true
+		breakIt()
+		luaunit.assertEquals(self.samSite:isCoveredBy(parent), false, "condition " .. i)
+		luaunit.assertEquals(self.samSite:hasValidParentRadar(), false, "condition " .. i)
+	end
+end
+
 function TestSkynetIADSAbstractRadarElement:testWillGoLiveWhenAutonomousAndHARMDefenceFinished()
 	self.samSiteName = "SAM-SA-6-2"
 	self:setUp()
@@ -493,6 +547,49 @@ function TestSkynetIADSAbstractRadarElement:testTheReleaseHappensOnceNotOnEveryS
 
 	luaunit.assertEquals(#self.samSite:getDCSRepresentation().__controllerCalls, callsAfterRelease)
 	luaunit.assertEquals(self.samSite.lastJammerUpdate, 0)
+end
+
+--- Replaces math.random for the duration of `body`, so the roll inside jam() is one the test
+--- chooses. Restored through pcall, so a failing assertion cannot leave a fixed math.random behind
+--- for the tests that run after it. Assigning a field of a standard global is the point here, and
+--- silenced at the two lines that do it rather than in the .luacheckrc ratchet.
+local function withRoll(value, body)
+	local realRandom = math.random
+	math.random = function() -- luacheck: ignore 122
+		return value
+	end
+	local ok, err = pcall(body)
+	math.random = realRandom -- luacheck: ignore 122
+	if not ok then
+		error(err, 0)
+	end
+end
+
+--- A probability p jams on p rolls of math.random(1, 100) out of 100: the roll equal to p jams,
+--- the one above it does not. So 100 is certain, and 0 never jams.
+function TestSkynetIADSAbstractRadarElement:testAProbabilityJamsOnThatManyRollsInAHundred()
+	self.samSiteName = "SAM-SA-6"
+	self:setUp()
+
+	withRoll(100, function()
+		self.samSite:jam(100)
+	end)
+	luaunit.assertEquals(lastROE(self.samSite), AI.Option.Air.val.ROE.WEAPON_HOLD, "100 jams on the highest roll")
+
+	withRoll(40, function()
+		self.samSite:jam(40)
+	end)
+	luaunit.assertEquals(lastROE(self.samSite), AI.Option.Air.val.ROE.WEAPON_HOLD, "40 jams on a roll of 40")
+
+	withRoll(41, function()
+		self.samSite:jam(40)
+	end)
+	luaunit.assertEquals(lastROE(self.samSite), AI.Option.Air.val.ROE.WEAPON_FREE, "40 does not jam on a roll of 41")
+
+	withRoll(1, function()
+		self.samSite:jam(0)
+	end)
+	luaunit.assertEquals(lastROE(self.samSite), AI.Option.Air.val.ROE.WEAPON_FREE, "0 never jams")
 end
 
 -- ---- slice 2: the two engagement flags ---------------------------------------------------

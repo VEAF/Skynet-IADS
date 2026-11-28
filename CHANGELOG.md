@@ -18,6 +18,40 @@ between two copies.
 
 ## [Unreleased]
 
+## [3.7.0] — 2026-11-28
+
+### Fixed
+
+- A SAM site that was dark when the network told it of a HARM kept its point defences live for good:
+  a gun point defence for the rest of the mission, a missile one until it had nothing left to fire.
+  Only a site that had gone live ran the scan that forgets a HARM once it is gone and stands the
+  point defences down, and nothing started it on a dark site. In a mission, one HARM fired at one
+  site could latch the point defences of every dark site it passed on its way. Being told of a HARM
+  now starts that scan on a dark site too. The same site also never forgot its HARMs, so the count
+  it weighs against its point defences' missiles only grew, and it went silent for a later HARM its
+  point defence could have taken.
+
+### Added
+
+- A network can be drawn on the F10 map, and the drawing follows it every second: which sites are
+  live, dark or autonomous, which EW radar covers which SAM site, what each point defence protects,
+  and whether a command center still has power. `iads:showMapView(true)` shows it,
+  `iads:getMapViewSettings()` chooses what is drawn and for which coalition, and the radio menu
+  has commands for it. See the documentation's *Map view* page.
+
+### Changed
+
+- The radio menu's commands switch at each click: `IADS Status - Show/hide` and
+  `Contacts - Show/hide` replace the four `show …` / `hide …` commands.
+- `iads:deactivate()` removes the network's radio menu, and erases its map.
+- The build, not each source file, now wraps every file of the compiled script in a block of its own,
+  named on both ends: `do -- skynet-iads-jammer.lua` … `end -- skynet-iads-jammer.lua`. A line of
+  `dcs.log` can now be traced back to its file. Nothing changes in a mission.
+- A jammer's success probability now means what it says: a probability of *p* jams a site on *p*
+  rolls in a hundred, so 100 is certain. It used to jam on *p* − 1, so a site always had a 1% chance
+  of shooting through any jamming. Every jammed site is now jammed slightly more often: one more
+  roll in a hundred.
+
 ## [3.6.0] — 2026-11-08
 
 ### Highlights

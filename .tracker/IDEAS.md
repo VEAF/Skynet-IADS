@@ -142,6 +142,11 @@ against the number of HARMs inbound). The second assumes the site shoots each HA
   launchers and missiles, and fires once.
 - **IRIS-T SLM** engages HARMs, bombs and missiles, but rarely stops them: 26 missiles fired for 2
   kills in one series; every Maverick and bomb it shot at still hit in another.
+- **SA-10** (S-300PS) fired nothing at a single AGM-88C, in DCS 2.9 on 2026-11-22
+  (`harm-site-engages-harm`, from `test-insim-harm-scenarios`). It was live on an aircraft circling
+  beyond its missiles, the HARM fired from that aircraft's side, and Skynet kept it live as flagged.
+  With the HARM from another side, the HARM killed its search radar and the site went dark. One
+  run each: whether the AI holds fire because of the track it is already on is not known.
 
 **Open for discussion**: a separate capability for "stays live under HARM attack", or a
 per-type cap on how many HARMs a site is trusted to stop.
@@ -159,7 +164,7 @@ shoot one down has not been flown.
 **Open for discussion**: is the exclusion right, and is it worth a measurement? If a system does
 engage them, the change is one more class in that system's entry in the supported-types table.
 
-## In-sim suite: three small gaps
+## In-sim suite: one small gap
 
 Left by `test-port-unit-tests-to-insim`; none has failed a run.
 
@@ -168,12 +173,6 @@ Left by `test-port-unit-tests-to-insim`; none has failed a run.
   `network-loses-infrastructure` clears wrecks, and only between its own cases. Shape: cleanup sweeps
   `ZONE-AREA` with `clearWrecks`; a weapon in flight is out of a script's reach, which `test/README.md`
   would say.
-- **Two scenarios can wait past their timeout when everything fails.** `harm-point-defence` waits up
-  to 450 s in a 420 s timeout, `network-loses-infrastructure` about 635 s in 600 s. The driver then
-  stops the run and reports "timed out", and the watch's sequences that say what went wrong are lost.
-  Shape: keep a run's waits 20–30 s under its timeout, as the other scenarios do.
-- **The tooling's test fixtures still name `insim01`** (`test/insim-tools/insim-fixtures/`): test data,
-  harmless, stale against the rename to `insim-ca-main`.
 
 ## In-sim driver: two runs at once
 
@@ -184,22 +183,6 @@ no warning. Seen when a driver left from an earlier session restarted beside a n
 
 **Shape if taken**: the driver takes a lock in hotload's root (`user-outbox/`) for the length of a
 run, and refuses to start while another holds it; a stale lock is one whose heartbeat stopped.
-
-## Two jammer tests fail one run in a hundred
-
-`testAJammedSiteIsReleasedTenSecondsAfterTheJammerStops` and
-`testTheReleaseHappensOnceNotOnEveryScan`, in `test/lua/test_skynet_iads_abstract_radar_element.lua`,
-call `jam(100)` as "a probability no roll can beat". `jam()` rolls `math.random(1, 100)` and jams
-only when the probability is strictly greater than the roll, so a roll of 100 sets the site
-`WEAPON_FREE` and the test fails. Each run of the suite has about a 2% chance of going red, the
-release workflow's included; rerunning the failed jobs is safe.
-
-**Shape if taken**: the two tests fix the roll by stubbing `math.random`. Test-only: the shipped
-script does not change.
-
-Behind it, a question for whoever knows how the jammer's probabilities are calibrated: with `>`, a
-probability *p* jams on (*p* − 1)% of rolls, so not even 100 is certain. `>=` would make *p* mean
-*p*%, and would change what every mission with a jammer sees.
 
 ## Release pull requests have no convention
 
@@ -221,3 +204,10 @@ Search and tracking radars read `getSensors()` once, when the element is built; 
 their ammunition, and their range, on every ammo query. A comment was proposed to say so. Dropped:
 the call sites show it at once, and the failure it would have warned about — DCS answering badly at
 spawn — has never been observed. If a log ever shows it, that is a bug report, not a comment.
+
+### The tooling's test fixtures renamed from `insim01`
+
+The fixtures in `test/insim-tools/insim-fixtures/` name their mission `insim01`, the in-sim
+mission's name before its rename to `insim-ca-main`. Dropped: the name is test data, not a
+reference. `test_insim.lua` stubs the mission name to `insim01` and asserts it back; nothing
+compares it with a real `.miz`, and the tooling serves any number of missions.
