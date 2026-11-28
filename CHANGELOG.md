@@ -18,6 +18,8 @@ between two copies.
 
 ## [Unreleased]
 
+## [3.7.0] — 2026-11-28
+
 ### Fixed
 
 - A SAM site that was dark when the network told it of a HARM kept its point defences live for good:
